@@ -1,262 +1,122 @@
-# 🧠 Daily Coding Challenge Generator — Serverless DevOps Project
+# Daily Coding Challenge Generator
 
-[![AWS](https://img.shields.io/badge/AWS-Serverless-orange?logo=amazon-aws)](https://aws.amazon.com)
-[![Terraform](https://img.shields.io/badge/IaC-Terraform-purple?logo=terraform)](https://www.terraform.io)
-[![Python](https://img.shields.io/badge/Python-Lambda-blue?logo=python)](https://www.python.org)
-[![Live Demo](https://img.shields.io/badge/Live-Demo-success)](http://daily-challenge-frontend-f69a1f06.s3-website.eu-west-2.amazonaws.com)
+A small serverless app on AWS. A static website calls an API, and a Python Lambda returns a random coding challenge. Everything is built with Terraform and deployed through GitHub Actions using OIDC, with no stored AWS keys.
 
-> **Serverless coding challenge platform with automated daily delivery**
+**Live demo:** http://daily-challenge-frontend-f69a1f06.s3-website.eu-west-2.amazonaws.com
+**API:** `GET https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge`
 
-**[Live Demo](http://daily-challenge-frontend-f69a1f06.s3-website.eu-west-2.amazonaws.com)** | **[API](https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge)** | **[Journey](#-the-journey-challenges-faced--lessons-learned)**
-## Overview
- 
-This project is a fully serverless application built on AWS using **Lambda**, **API Gateway**, **DynamoDB**, and **S3**, provisioned entirely with **Terraform**. It delivers daily coding challenges via a public API and tracks completed challenges, with a frontend hosted on S3.
+This was one of my first AWS projects. I later went back and audited it properly: fixed security problems, an unsupported runtime, missing logs, a broken CORS setup and Terraform state stranded on an old laptop folder. The [troubleshooting log](#troubleshooting-log) below covers both the original build and the clean-up.
 
-But more than just infrastructure, this project is a story of persistence, troubleshooting, and growth—each error faced and resolved became a lesson in cloud engineering.
+## Architecture
 
----
+```
+ Browser
+   │
+   ├── GET page ──────────▶ S3 static website (index.html)
+   │
+   └── fetch() ───────────▶ API Gateway (REST, /prod/challenge, Lambda proxy)
+                                    │
+                                    ▼
+                           Lambda (Python 3.12)
+                                    │
+                                    ▼
+                           CloudWatch Logs (14-day retention)
 
-## 🌍 Live Demo
+ GitHub Actions ──OIDC──▶ IAM role (S3 list/put/delete on one bucket) ──▶ syncs frontend/ to S3
+ Terraform state ───────▶ S3 backend with native locking
+```
 
-- **Challenge API Endpoint:** [`/challenge`](https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge)
-- **Frontend Website:** [`daily-challenge-frontend`](http://daily-challenge-frontend-f69a1f06.s3-website.eu-west-2.amazonaws.com)
+| Component | Details |
+|---|---|
+| Lambda | Python 3.12. Returns one of five challenges, writes a structured JSON log line per request, and sends a CORS header allowing only this site |
+| API Gateway | REST API, `GET /challenge`, `AWS_PROXY` integration |
+| S3 | Static website hosting for the frontend |
+| IAM | Lambda role can write only to its own log group. CI role can only list, upload and delete objects in the frontend bucket |
+| Terraform | Two stacks, both with S3 remote state: `terraform/` (the app) and `infra/deploy-role/` (the GitHub OIDC role) |
+| GitHub Actions | On push to `main`, assumes the deploy role through OIDC and syncs `frontend/` to S3. Actions are pinned to commit SHAs |
 
----
+## API
 
-## 🧱 Architecture
-
-````
-┌──────────────────────────────────────────────────────────┐
-│                    User's Browser                         │
-└─────────────────────┬────────────────────────────────────┘
-                      │
-          ┌───────────┴───────────┐
-          │                       │
-          ▼                       ▼
-┌─────────────────┐    ┌─────────────────────┐
-│  S3 Frontend    │    │   API Gateway       │
-│  - Static HTML  │    │   - REST endpoint   │
-│  - JavaScript   │    │   - /prod/challenge │
-└─────────────────┘    └──────────┬──────────┘
-                                  │
-                                  ▼
-                       ┌─────────────────────┐
-                       │   Lambda Function   │
-                       │   - Generate random │
-                       │     challenge       │
-                       │   - Python 3.9      │
-                       └──────────┬──────────┘
-                                  │
-                       ┌──────────┴──────────┐
-                       │                     │
-                       ▼                     ▼
-            ┌─────────────────┐   ┌─────────────────┐
-            │   DynamoDB      │   │  CloudWatch     │
-            │   - Completed   │   │  - Logs         │
-            │     challenges  │   │  - Monitoring   │
-            └─────────────────┘   └─────────────────┘
-
-                All provisioned with Terraform
-
-
-| Component              | Purpose                                                                 |
-|------------------------|-------------------------------------------------------------------------|
-| `AWS Lambda`           | Generates coding challenges dynamically                                 |
-| `API Gateway`          | Serves challenges via RESTful endpoint                                  |
-| `DynamoDB`             | Stores completed challenges for tracking                                |
-| `S3 Static Website`    | Frontend interface for users                                            |
-| `Terraform`            | Infrastructure as Code for reproducibility and automation              |
-
----
-
-## 🛠️ Technologies Used
-
-- **Terraform** for IaC
-- **AWS Lambda** (Python)
-- **API Gateway**
-- **DynamoDB**
-- **S3**
-- **IAM Roles & Policies**
-- **GitHub Actions** (planned for CI/CD)
-
-## 📡 API Reference
-
-### `GET /prod/challenge`
-
-Returns a random coding challenge.
-
-**Request:**
-````bash
+```bash
 curl https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge
-````
+```
+```json
+{"challenge": "Write a Terraform module for EC2"}
+```
 
-**Response:**
-````json
-{
-  "id": "uuid-here",
-  "title": "Two Sum",
-  "difficulty": "Easy",
-  "description": "Given an array of integers...",
-  "examples": [...],
-  "hints": [...]
-}
-````
+## Deploy
 
-**Status Codes:**
-- `200` - Success
-- `500` - Internal server error
+Prerequisites: AWS CLI, Terraform 1.10 or later, an S3 bucket for Terraform state.
 
-## 🚀 Deployment Guide
-
-### Prerequisites
-- AWS Account with CLI configured
-- Terraform >= 1.0
-- Python 3.9+
-
-### Deploy Infrastructure
-
-````bash
-# Clone repository
-git clone https://github.com/Bigbat3744/daily-challenge-generator
-cd daily-challenge-generator
-
-# Deploy with Terraform
+```bash
 cd terraform
-terraform init
+# backend.hcl (gitignored): bucket, key, region, use_lockfile = true
+# terraform.tfvars (gitignored): bucket_name = "daily-challenge-frontend-..."
+terraform init -backend-config=backend.hcl
 terraform plan
 terraform apply
 
-# Terraform will output:
-# - API Gateway URL
-# - S3 Website URL
-# - Lambda Function ARN
-````
+API=$(terraform output -raw api_url)
+SITE="http://$(terraform output -raw s3_website_url)"
+curl -i -H "Origin: $SITE" "$API"     # expect 200 and an access-control-allow-origin header
+aws logs tail /aws/lambda/daily-challenge-generator --since 5m
+```
 
-### Test Deployment
+The Lambda zip is built from `backend/lambda_function.py` on every run with `archive_file`, so the deployed code always matches the source. Before deploying, run `python3 -m py_compile backend/lambda_function.py`.
 
-````bash
-# Get API URL from Terraform output
-API_URL=$(terraform output -raw api_gateway_url)
+## Security
 
-# Test endpoint
-curl $API_URL/prod/challenge
+- **No long-lived CI keys.** GitHub Actions assumes an IAM role through OIDC. The trust policy only accepts this repository's `main` branch.
+- **Least privilege.** The CI role can only touch one bucket. The Lambda role can only write to its own log group.
+- **CORS is restricted** to the site's own origin, not `*`.
+- **State and secrets stay out of git.** `backend.hcl`, `*.tfvars` and state files are gitignored. State lives in a versioned, locked S3 backend.
 
-# Should return a coding challenge JSON
-````
+## Cost
 
-## 💰 Cost Analysis
+Effectively free at this traffic level. Lambda, API Gateway and S3 requests stay within the free tier. CloudWatch logs are kept for 14 days.
 
-**Monthly Operating Cost:** ~$0.50
+## Troubleshooting log
 
-| Service | Usage | Cost |
-|---------|-------|------|
-| Lambda | 1000 requests/month, 128MB memory | $0.00 (1M free) |
-| API Gateway | 1000 requests/month | $0.00 (1M free 12 months) |
-| DynamoDB | On-demand, <1GB | $0.00 (25 GB free) |
-| S3 | Static hosting, <1GB | $0.50 (5 GB free, then $0.023/GB) |
-| CloudWatch Logs | 5 GB/month | $0.00 (5 GB free) |
+### From the original build
 
-**Total:** $0-1/month within free tier limits
+**1. Terraform couldn't create the IAM role or API Gateway (AccessDenied).**
+The IAM user running Terraform was missing permissions. At the time, I attached `IAMFullAccess`, `AWSLambda_FullAccess` and `AmazonAPIGatewayAdministrator` to get it working. *Looking back:* that user's access key was also used by CI, so a leaked key could have taken over the account. It was replaced later (see #3).
 
-### 5. **Frontend-Backend Integration**
+**2. Wiring Lambda to API Gateway.**
+I needed the handler name, the execution role and an `aws_lambda_permission` allowing API Gateway to invoke the function, all exactly right, before the endpoint worked.
 
-**Problem:**  
-Frontend wasn't displaying challenges from the API. CORS errors in browser console.
+### From the audit and clean-up
 
-**Resolution:**
-- Added CORS configuration to API Gateway
-- Updated Lambda response to include CORS headers:
-````python
-return {
-    'statusCode': 200,
-    'headers': {
-        'Access-Control-Allow-Origin': '*',
-        'Content-Type': 'application/json'
-    },
-    'body': json.dumps(challenge)
-}
-````
+**3. CI used a long-lived key with admin-level permissions.**
+*Fix:* created an OIDC role in its own Terraform stack, scoped to `s3:ListBucket`, `s3:PutObject` and `s3:DeleteObject` on the frontend bucket only. Switched the workflow to OIDC, confirmed a green deploy, then deleted the access key, the GitHub secrets and the old IAM user.
 
-**Lesson:**  
-Serverless applications require explicit CORS configuration at multiple layers (API Gateway + Lambda response headers).
+**4. Every deploy deleted the background image.**
+*Symptom:* `assets/background.png` kept disappearing from the bucket. *Cause:* the workflow ran `aws s3 sync ./frontend ... --delete`, but Terraform uploads the image separately and it isn't in `./frontend`, so `--delete` removed it. *Fix:* added `--exclude "assets/*"` to the sync.
 
----
+**5. Terraform state was stranded in an old local folder.**
+*Symptom:* a fresh clone had no state, so Terraform would have tried to recreate every resource. *Cause:* the state file only existed in an old checkout on my laptop. *Fix:* backed it up, then migrated it to an S3 backend with locking (`terraform init -migrate-state`). The first `plan` afterwards showed `No changes`, confirming code, state and AWS all agreed.
 
-### 6. **Terraform State Management**
+**6. A plan tried to move a file into a bucket called "yes".**
+*Symptom:* `bucket = "daily-challenge-frontend-..." -> "yes" # forces replacement`. *Cause:* `terraform.tfvars` was missing after I untracked it from git, so `plan` prompted for `bucket_name`, and I typed "yes" thinking it was a confirmation prompt. *Fix:* recreated the gitignored tfvars file and re-planned. *Lesson:* if Terraform asks for a value during `plan`, a variable is missing. Cancel and fix it rather than typing through the prompt.
 
-**Problem:**  
-Lost Terraform state after laptop refresh, couldn't update infrastructure.
+**7. The Lambda wrote no logs at all.**
+*Cause:* its role had no permissions. *Fix:* a Terraform-managed log group with 14-day retention, and a policy allowing `logs:CreateLogStream` and `logs:PutLogEvents` on that log group only. Also upgraded the runtime from Python 3.9, which is no longer supported, to 3.12.
 
-**Resolution:**  
-Migrated to S3 backend for state storage:
-````hcl
-terraform {
-  backend "s3" {
-    bucket = "my-terraform-state"
-    key    = "daily-challenge/terraform.tfstate"
-    region = "eu-west-2"
-  }
-}
-````
+**8. The website couldn't load challenges (CORS).**
+*Cause:* the Lambda response had no `Access-Control-Allow-Origin` header, so browsers discarded it even though the API worked from `curl`. *Fix:* the Lambda now returns that header, with the site's origin passed in from Terraform as an environment variable.
 
-**Lesson:**  
-Always use remote state backends in production. Local state files are fragile.
----
+**9. 502 after deploying: syntax error.**
+*Symptom:* the API returned `502 Internal server error`. *Diagnosis:* the new CloudWatch logs showed `Runtime.UserCodeSyntaxError: unterminated string literal (line 26)`, a missing closing quote. *Fix:* corrected the line, and now run `python3 -m py_compile` before every deploy.
 
-## 📖 The Journey: Challenges Faced & Lessons Learned
+**10. Still 502: "Malformed Lambda proxy response".**
+*Symptom:* the logs showed the Lambda succeeding, but the API still returned 502. *Diagnosis:* `aws lambda invoke` showed the response used `"statuscode"` instead of `"statusCode"`. Then `aws apigateway test-invoke-method` showed API Gateway's own error: `Execution failed due to configuration error: Malformed Lambda proxy response`. With a proxy integration, the response keys must match exactly. *Fix:* corrected the key and the header names, redeployed, and confirmed `200` with the CORS header.
+*Lesson:* a Lambda that runs successfully can still break the API. When logs look clean but you get a 502, compare the raw Lambda output with the format API Gateway expects.
 
-### 1. **Terraform IAM Role Creation — Access Denied (403)**
+**11. Removed an unused DynamoDB table and a dead button.**
+The table was never read or written, and the "Mark as Completed" button sent a `POST` the API didn't support. Both were removed, so the app only claims what it actually does.
 
-**Problem:**  
-Terraform failed to create the IAM role for Lambda due to insufficient permissions:
+## What's next
 
-**Resolution:**  
-I updated the IAM user (`github-actions-s3-user`) to include:
-- `IAMFullAccess`
-- `AWSLambda_FullAccess`
-- `AmazonAPIGatewayAdministrator`
-
-**Lesson:**  
-Understanding AWS IAM policies is critical. Permissions must be explicitly granted for Terraform to manage resources.
-
----
-
-### 2. **API Gateway Deployment — Access Denied**
-
-**Problem:**  
-Terraform couldn’t create the API Gateway due to missing `apigateway:POST` permissions.
-
-**Resolution:**  
-Added `AmazonAPIGatewayAdministrator` to the IAM user. Re-ran `terraform apply` successfully.
-
-**Lesson:**  
-Even seemingly minor permissions like `POST` can block entire workflows. Always verify IAM policies before deploying.
-
----
-
-### 3. **Lambda Packaging & Deployment**
-
-**Problem:**  
-Packaging the Lambda function correctly and wiring it to API Gateway required careful attention to:
-- Handler format
-- IAM execution role
-- Lambda permissions for API Gateway invocation
-
-**Resolution:**  
-Defined `aws_lambda_permission` and `aws_api_gateway_integration` resources in Terraform. Verified the handler and runtime configuration.
-
-**Lesson:**  
-Lambda + API Gateway integration is powerful but unforgiving—every detail matters.
-
----
-
-### 4. **Testing the Endpoint**
-
-**Problem:**  
-After deployment, I needed to verify the API was returning valid challenge data.
-
-**Resolution:**  
-Used `curl` to test the endpoint:
-```bash
-curl https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge
-
+- [ ] Remove the 40MB `AWSCLIV2.pkg` and old provider binaries from git history
+- [ ] Remove unused `frontend/script.js` and the empty `error.html`
+- [ ] Unit tests for the Lambda and a CI check that runs them

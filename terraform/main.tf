@@ -1,7 +1,3 @@
-provider "aws" {
-  region = "eu-west-2"
-}
-
 resource "aws_iam_role" "lambda_exec" {
   name = "lambda_exec_role"
 
@@ -17,15 +13,46 @@ resource "aws_iam_role" "lambda_exec" {
   })
 }
 
-resource "aws_lambda_function" "daily_challenge" {
-  function_name    = "daily-challenge-generator"
-  runtime          = "python3.9"
-  handler          = "lambda_function.lambda_handler"
-  role             = aws_iam_role.lambda_exec.arn
-  filename         = "lambda_function_payload.zip"
-  source_code_hash = filebase64sha256("lambda_function_payload.zip")
+data "archive_file" "lambda" {
+  type        = "zip"
+  source_file = "${path.module}/../backend/lambda_function.py"
+  output_path = "${path.module}/build/lambda.zip"
 }
 
+resource "aws_cloudwatch_log_group" "lambda" {
+  name              = "/aws/lambda/daily-challenge-generator"
+  retention_in_days = 14
+}
+
+data "aws_iam_policy_document" "lambda_logs" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.lambda.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "lambda_logs" {
+  name   = "write-own-logs"
+  role   = aws_iam_role.lambda_exec.id
+  policy = data.aws_iam_policy_document.lambda_logs.json
+}
+
+resource "aws_lambda_function" "daily_challenge" {
+  function_name    = "daily-challenge-generator"
+  runtime          = "python3.12"
+  handler          = "lambda_function.lambda_handler"
+  role             = aws_iam_role.lambda_exec.arn
+  filename         = data.archive_file.lambda.output_path
+  source_code_hash = data.archive_file.lambda.output_base64sha256
+
+  environment {
+    variables = {
+      ALLOWED_ORIGIN = "http://${aws_s3_bucket_website_configuration.frontend_config.website_endpoint}"
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.lambda, aws_iam_role_policy.lambda_logs]
+}
 resource "aws_api_gateway_rest_api" "challenge_api" {
   name        = "DailyChallengeAPI"
   description = "Serves daily coding challenges"
@@ -107,25 +134,11 @@ resource "aws_s3_bucket_website_configuration" "frontend_config" {
     key = "error.html"
   }
 }
-resource "aws_dynamodb_table" "challenges" {
-  name           = "completed_challenges"
-  billing_mode   = "PAY_PER_REQUEST"
-  hash_key       = "user_id"
 
-  attribute {
-    name = "user_id"
-    type = "S"
-  }
-
-  tags = {
-    Name        = "ChallengeTracker"
-    Environment = "Dev"
-  }
-}
 resource "aws_s3_object" "background_image" {
-  bucket = var.bucket_name
-  key    = "assets/background.png"
-  source = "${path.module}/assets/background.png"
+  bucket       = var.bucket_name
+  key          = "assets/background.png"
+  source       = "${path.module}/assets/background.png"
   content_type = "image/png"
 }
 

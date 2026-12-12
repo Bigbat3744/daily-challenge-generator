@@ -68,7 +68,7 @@
   <h1>💻 Daily Coding Challenge</h1>
   <div id="challenge">Loading...</div>
   <button id="getChallengeBtn">🔄 Get New Challenge</button>
-  <button id="markCompletedBtn">✅ Mark as Completed</button>
+  
 
   <script>
     const apiUrl = 'https://rayofvvjz4.execute-api.eu-west-2.amazonaws.com/prod/challenge';
@@ -93,35 +93,9 @@
         });
     }
 
-    function markCompleted() {
-      const challenge = document.getElementById('challenge').textContent;
-      if (!challenge || challenge === 'Loading...' || challenge === 'Failed to load challenge.') {
-        alert('No valid challenge to mark as completed.');
-        return;
-      }
-
-      fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ challenge })
-      })
-      .then(res => {
-        if (!res.ok) throw new Error('Failed to mark challenge');
-        return res.json();
-      })
-      .then(data => {
-        console.log('✅ Challenge marked as completed:', data);
-        alert('Challenge marked as completed!');
-      })
-      .catch(err => {
-        console.error('❌ POST error:', err);
-        alert('Failed to mark challenge.');
-      });
-    }
-
-    document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('getChallengeBtn').addEventListener('click', getChallenge);
-      document.getElementById('markCompletedBtn').addEventListener('click', markCompleted);
+      
       getChallenge(); // Load challenge on page load
     });
   </script>

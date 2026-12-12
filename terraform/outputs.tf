@@ -6,13 +6,6 @@ output "s3_website_url" {
   value       = aws_s3_bucket_website_configuration.frontend_config.website_endpoint
 }
 
-output "dynamodb_table_name" {
-  description = "Name of the DynamoDB table"
-  value       = aws_dynamodb_table.challenges.name
-}
 
-#output "lambda_function_name" {
-#  description = "Name of the Lambda function"
-#  value       = aws_lambda_function.challenge_picker.function_name
-#}
+
 

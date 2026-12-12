@@ -7,9 +7,4 @@ variable "bucket_name" {
   type        = string
 }
 
-variable "aws_region" {
-  description = "AWS region to deploy resources"
-  type        = string
-  default     = "eu-west-2"  # London region
-}
 

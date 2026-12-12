@@ -115,8 +115,10 @@ I needed the handler name, the execution role and an `aws_lambda_permission` all
 **11. Removed an unused DynamoDB table and a dead button.**
 The table was never read or written, and the "Mark as Completed" button sent a `POST` the API didn't support. Both were removed, so the app only claims what it actually does.
 
+**12. Repo was 49 MB because of files committed earlier. A 40 MB AWS CLI installer, Terraform provider binaries and old local state files were still in git history after being deleted from the folder. I made a mirror backup, used git filter-repo --invert-paths in a fresh clone to remove them from every commit, checked that the history no longer had them, and then force-pushed. The repo went from 49 MB to [X] MB. Afterwards, terraform plan showed no changes and the OIDC deploy passed. Lesson: removing a file from history doesn't make it private again. Old PR pages and clones can still hold it, which is why the access key was deleted before the clean-up.
+
 ## What's next
 
 - [ ] Remove the 40MB `AWSCLIV2.pkg` and old provider binaries from git history
-- [ ] Remove unused `frontend/script.js` and the empty `error.html`
+- [x] Removed unused script.js; gave the empty error.html real 404 content 
 - [ ] Unit tests for the Lambda and a CI check that runs them
